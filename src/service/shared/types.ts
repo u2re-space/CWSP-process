@@ -155,7 +155,7 @@ export interface PlatformAdapter {
 	copyToClipboard(data: string): Promise<ClipboardResult>;
 	readFromClipboard(): Promise<ClipboardResult>;
 	processImage?(dataUrl: string, options?: ImageProcessingOptions): Promise<string>;
-	captureScreenshot?(rect?: { x: number; y: number; width: number; height: number }): Promise<string>;
+	captureScreenshot?(rect?: { x: number; y: number; width: number; height: number }, scale?: { dprHint?: number; cssViewportWidth?: number }): Promise<string>;
 	showNotification?(message: string, options?: { type?: "info" | "success" | "warning" | "error"; duration?: number }): void;
 }
 

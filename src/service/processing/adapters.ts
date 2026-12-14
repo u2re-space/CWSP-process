@@ -118,24 +118,32 @@ const createCrxAdapter = (): PlatformAdapter => ({
 		}
 	},
 
-	async captureScreenshot(rect?: {
-		x: number;
-		y: number;
-		width: number;
-		height: number;
-	}): Promise<string> {
+	async captureScreenshot(
+		rect?: { x: number; y: number; width: number; height: number },
+		scale?: { dprHint?: number; cssViewportWidth?: number },
+	): Promise<string> {
 		try {
 			if (typeof chrome !== "undefined" && chrome.tabs?.captureVisibleTab) {
-				const captureOptions: any = { format: "png", scale: 1 };
-				if (rect) {
-					captureOptions.rect = rect;
-				}
-
+				// COMPAT: captureVisibleTab takes only {format, quality}.
+				// INVARIANT: never attach extra keys to rect or options — Chrome
+				// validates the object and throws "Unexpected property: 'dprHint'".
+				// Crop manually; scale CSS-px coords by the sender's devicePixelRatio
+				// (HiDPI/zoom), else the crop lands on the wrong region.
 				return new Promise((resolve, reject) => {
-					chrome.tabs.captureVisibleTab(captureOptions, (dataUrl) => {
+					chrome.tabs.captureVisibleTab({ format: "png" }, async (dataUrl) => {
 						if (chrome.runtime.lastError) {
 							reject(new Error(chrome.runtime.lastError.message));
-						} else {
+							return;
+						}
+						try {
+							if (!rect || !(rect.width > 0) || !(rect.height > 0)) {
+								resolve(dataUrl);
+								return;
+							}
+							const { cropDataUrlToRect } = await import("crx/service/api");
+							resolve(await cropDataUrlToRect(dataUrl, rect, scale));
+						} catch (e) {
+							console.warn("[RecognizeData] rect crop failed, using full screenshot:", e);
 							resolve(dataUrl);
 						}
 					});

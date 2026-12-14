@@ -212,6 +212,14 @@ export const processDataWithInstruction = async (
 	const responseContent = parsedResponse?.choices?.[0]?.message?.content;
 	let cleanedResponse = responseContent ? unwrapUnwantedCodeBlocks(responseContent.trim()) : null;
 
+	// WHY: GPT-Responses marks an unparseable / content-less reply with this
+	// sentinel. Treating it as data made snip copy garbage silently; treat it
+	// as an explicit failure with a readable reason instead.
+	const EMPTY_CONTENT_SENTINEL = "no text content available";
+	if (cleanedResponse && cleanedResponse.trim().toLowerCase() === EMPTY_CONTENT_SENTINEL) {
+		cleanedResponse = null;
+	}
+
 	let finalData = cleanedResponse;
 	if (cleanedResponse && instruction?.includes("Recognize data from image")) {
 		try {
@@ -237,7 +245,12 @@ export const processDataWithInstruction = async (
 	const result: ProcessDataWithInstructionResult = {
 		ok: !!finalData && !error,
 		data: finalData || undefined,
-		error: error || (!finalData ? "No data recognized" : undefined),
+		error: error
+			|| (!finalData
+				? (recognizedImages && !intermediateRecognizedData?.length
+					? "No data recognized (model returned no text for the image)"
+					: "No data recognized")
+				: undefined),
 		responseId: parsedResponse?.id || gpt?.getResponseId?.(),
 		processingStages,
 		recognizedImages,

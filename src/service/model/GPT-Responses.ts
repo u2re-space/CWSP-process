@@ -473,6 +473,23 @@ export class GPTResponses {
             requestBody.temperature = options.temperature;
         }*/
 
+        /**
+         * COMPAT: strict OpenAI-compatible gateways (unlike proxyapi) reject
+         * Responses-API extras — oversized max_output_tokens, reasoning/text
+         * objects, truncation, prompt_cache_retention — with a bare 5xx
+         * "internal error". The retry rebuilds the body with only the
+         * universally-accepted fields.
+         */
+        const buildMinimalBody = (): any => {
+            const { model, tools, input, instructions, previous_response_id, ...rest } = requestBody;
+            void rest;
+            const minimal: any = { model, input };
+            if (tools?.length) minimal.tools = tools;
+            if (instructions) minimal.instructions = instructions;
+            if (configuredMaxTokens) minimal.max_output_tokens = configuredMaxTokens;
+            return minimal;
+        };
+
         // Execute request with retry logic and timeout
         const { timeout: timeoutMs, maxRetries } = getTimeoutConfig(effort);
         console.log("[GPT] Making request to:", `${this?.apiUrl}/responses`);
@@ -519,7 +536,7 @@ export class GPTResponses {
                         "Content-Type": "application/json",
                         ...(this?.apiKey ? { "Authorization": `Bearer ${this?.apiKey}` } : {})
                     },
-                    body: JSON.stringify(requestBody),
+                    body: JSON.stringify(attempt > 0 ? buildMinimalBody() : requestBody),
                 });
                 console.log(`[GPT] Request sent successfully (attempt ${attempt + 1})`);
 
@@ -527,16 +544,22 @@ export class GPTResponses {
                 console.log("[GPT] Response status:", response.status, `(attempt ${attempt + 1})`);
 
                 if (response.status !== 200) {
-                    const error = await response?.json?.()?.catch?.((e) => {
-                        console.error("[GPT] Failed to parse error response:", e);
-                        return null;
-                    });
-                    const errorMessage = error?.error?.message || error?.message || `HTTP ${response.status}`;
+                    // WHY full-body log: gateways hide the real cause behind bare
+                    // "internal error" statuses; the body usually names the
+                    // rejected parameter or upstream model error.
+                    const errorText = await response?.text?.().catch(() => "");
+                    let error: any = null;
+                    try { error = errorText ? JSON.parse(errorText) : null; } catch { error = null; }
+                    const errorMessage = error?.error?.message || error?.message || (errorText || "").slice(0, 500) || `HTTP ${response.status}`;
                     lastError = new Error(`API error (${response.status}): ${errorMessage}`);
                     console.error("[GPT] API error:", errorMessage);
+                    if (errorText) console.error("[GPT] API error body:", errorText.slice(0, 1000));
 
-                    // Don't retry on client errors (4xx)
+                    // Don't retry on client errors (4xx) — except to try the
+                    // minimal compatible body once (strict gateways 4xx/5xx on
+                    // Responses-API extras the full body carries).
                     if (response.status >= 400 && response.status < 500) {
+                        if (attempt === 0) continue;
                         throw lastError;
                     }
 
@@ -578,10 +601,23 @@ export class GPTResponses {
      */
     private async processSuccessfulResponse(response: Response): Promise<string | null> {
 
-        const resp = await response?.json?.()?.catch?.((e) => {
+        let resp: any = await response?.json?.()?.catch?.((e) => {
             console.warn("[GPT] Failed to parse successful response:", e);
             return null;
         });
+        // WHY: some proxies return HTTP 200 with an empty / non-JSON body —
+        // json() then resolves null and the whole turn collapsed into
+        // "No data recognized". Fall back to raw text and try to parse it.
+        if (resp == null) {
+            try {
+                const raw = await response?.text?.();
+                const body = (raw || "").trim();
+                console.warn("[GPT] Non-JSON 200 body (length:", body.length + "):", body.slice(0, 200));
+                if (body) {
+                    try { resp = JSON.parse(body); } catch { resp = body; }
+                }
+            } catch { /* keep null */ }
+        }
         if (!resp) return null;
 
         console.log("[GPT] Raw API response structure:", {
