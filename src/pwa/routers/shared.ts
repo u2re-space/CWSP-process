@@ -22,11 +22,46 @@ const { analyzeRecognizeUnified, loadAISettings } = UnifiedAIService;
 //
 export const controlChannel = new BroadcastChannel('rs-sw');
 export const tryToTimeout = (cb: (...args: any[]) => void, timeout = 100, ..._args: any[]) => {
-    if (typeof requestIdleCallback != "undefined" ) {
-        return requestIdleCallback(cb, { timeout });
-    } else {
-        return setTimeout(cb, timeout);
+    const args = _args;
+    const run = () => cb(...args);
+    const g = globalThis as any;
+    let idleId: number | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let settled = false;
+    const cleanup = () => {
+        if (idleId !== null) {
+            try { g.cancelIdleCallback?.(idleId); } catch { /* already ran */ }
+            idleId = null;
+        }
+        if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+        }
+    };
+    const finish = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        run();
+    };
+    const racers: Promise<void>[] = [];
+    if (typeof g.requestIdleCallback === "function") {
+        racers.push(new Promise<void>((resolve) => {
+            idleId = g.requestIdleCallback(() => resolve(), { timeout });
+        }));
     }
+    racers.push(new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeout);
+    }));
+    let releaseRace: (() => void) | null = null;
+    racers.push(new Promise<void>((resolve) => { releaseRace = resolve; }));
+    void Promise.race(racers).then(finish);
+    return () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        releaseRace?.();
+    };
 }
 
 //
