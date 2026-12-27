@@ -26,7 +26,7 @@ const baseConfig = await importConfig(
     __dirname
 );
 
-const ALL_VIEW_IDS = ["viewer", "editor", "workcenter", "explorer", "settings", "history", "home", "print", "airpad", "network"];
+const ALL_VIEW_IDS = ["viewer", "editor", "workcenter", "explorer", "settings", "history", "home", "print", "airpad", "network", "calendar"];
 /** Process PWA / APK: WorkCenter + settings + history. Markdown lives on CWSP-document. */
 const PROCESS_VIEWS = ["workcenter", "settings", "history"];
 const DEFAULT_VIEWS_BY_MODE = {
