@@ -70,6 +70,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="space.u2re.process" />
+                <data android:scheme="cwsp-proc" />
             </intent-filter>
         </activity>
 

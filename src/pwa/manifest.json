@@ -146,6 +146,12 @@
         "url": "../",
         "edge_side": "left"
     },
+    "protocol_handlers": [
+        {
+            "protocol": "web+cwspproc",
+            "url": "../?protocol=%s"
+        }
+    ],
     "related_applications": [
         {
             "platform": "webapp",
